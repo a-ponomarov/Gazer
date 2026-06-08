@@ -1,0 +1,37 @@
+{
+  "configurations" : [
+    {
+      "id" : "83786317-7310-41EC-A6ED-54C3E5091E69",
+      "name" : "Test Scheme Action",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverage" : false,
+    "performanceAntipatternCheckerEnabled" : true,
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Gazer.xcodeproj",
+      "identifier" : "4EA9EE322FC85E5700F8B1C6",
+      "name" : "Gazer"
+    }
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Gazer.xcodeproj",
+        "identifier" : "4EF682622FCE359B008CB04B",
+        "name" : "UITest"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Gazer.xcodeproj",
+        "identifier" : "4EF682512FCE2B9D008CB04B",
+        "name" : "Test"
+      }
+    }
+  ],
+  "version" : 1
+}

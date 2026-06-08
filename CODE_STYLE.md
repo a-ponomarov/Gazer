@@ -123,7 +123,7 @@
 ## 7. Architecture and DI
 
 - Follow a composition-root architecture.
-- Create all long-lived app services in one root container, for example `ApplicationContainer`.
+- Create all long-lived app services in one root container, for example `AppContainer`.
 - Keep startup wiring in the app target root, not inside feature views.
 - Do not introduce a DI framework by default.
 - Prefer explicit constructor injection and SwiftUI environment injection over service locators.
@@ -152,21 +152,53 @@
   coordination for one feature.
 - Create a feature view model in `@State` when the feature view owns its lifetime.
 - Pass only the dependencies needed to construct the feature view model.
+- Feature construction APIs should accept the narrowest role or protocol composition required by
+  that feature, not a full concrete service or broad implementation protocol.
+- Move multi-step feature actions with side effects into focused helpers or coordinators instead of
+  growing entry views.
+
+### Architecture Roles
+
+- `View` renders state, exposes bindings, handles local presentation state, and forwards user
+  intents. It should not own persistence, recording, recognition, or analysis workflows directly.
+- `ViewModel` owns presentation state, derived values, and feature intent methods. It coordinates
+  collaborators but should delegate long-running workflows and branch-heavy side effects.
+- `Coordinator` owns a specific workflow or navigation concern. Use app-level coordinators for
+  routing and feature-level coordinators for multi-step actions such as recording, playback,
+  deletion, retry, or state transitions.
+- `Service` owns side effects and technical capabilities such as persistence, audio, speech,
+  recording, analysis, video writing, and thumbnail generation.
+- `Factory` owns construction and wiring for a feature or subsystem. Keep concrete dependency
+  assembly in factories or the composition root instead of views and view models.
+- `Configuration` carries explicit dependencies and factory closures needed to construct one
+  object. Use it when a constructor would otherwise become noisy, but keep it feature-specific and
+  narrow.
+- `Router` adapts external event streams or delegates into app-level callbacks. It should translate
+  framework details into domain-level events.
 
 ### Services and State Flow
 
 - Put side effects and operational logic in `Service`, not in SwiftUI views.
 - Split larger subsystems into small collaborators with narrow responsibilities.
+- Keep facade services thin; operation-specific behavior belongs in focused collaborators when a
+  subsystem exposes several independent actions.
 - For non-trivial flows, keep mutable workflow state in dedicated state models.
 - Extract transition logic into focused helpers or state-machine types when a feature has several
   statuses or actions.
 - Prefer explicit action-oriented helpers when they map to real workflow transitions.
+- Name workflow helpers by the operation they own, for example `RecordingStartCoordinator`, and
+  cover branch behavior with focused unit tests.
 
 ### Persistence Boundary
 
 - Centralize persistent data access behind a dedicated persistence service or actor.
 - Keep domain-specific persistence operations in focused files rather than one monolith.
 - Views should not talk to `SwiftData` directly when a feature already has a service boundary.
+- Feature views may receive `ModelContext` only to ask the composition root for a service; they
+  should not use `@Query`, `FetchDescriptor`, `insert`, `delete`, or `save` directly when a
+  persistence boundary exists.
+- Split read and write ports when callers or tests need different replaceability, for example
+  `JournalListing`, `JournalFetching`, `JournalSaving`, and `JournalDeleting`.
 - Persisted writes should happen through services or view models that can handle rollback, recovery,
   and logging.
 
