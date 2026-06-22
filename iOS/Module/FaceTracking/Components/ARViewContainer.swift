@@ -63,7 +63,16 @@ struct ARViewContainer: UIViewRepresentable {
 
     private let state = CoordinatorState()
     private var facePointsOverlay: AnchorEntity?
-    private var pointEntities: [ModelEntity] = []
+    private var pointEntities: [(index: Int, entity: ModelEntity)] = []
+    private var lineEntities: [(startIndex: Int, endIndex: Int, entity: ModelEntity)] = []
+    private let eyeContourVertexIndexLoops = [
+      Array(1061...1084),
+      Array(1085...1108),
+    ]
+
+    private var eyeContourVertexIndices: [Int] {
+      eyeContourVertexIndexLoops.flatMap(\.self)
+    }
 
     func updateRoutingState(
       externalDelegate: (any FaceTrackingSessionRouting)?,
@@ -233,29 +242,93 @@ struct ARViewContainer: UIViewRepresentable {
 
       let overlay = AnchorEntity(anchor: faceAnchor)
       let pointMesh = MeshResource.generateSphere(radius: 0.0004)
+      let lineMesh = MeshResource.generateCylinder(height: 1, radius: 0.00015)
       let pointMaterial = SimpleMaterial(color: .black, isMetallic: true)
+      let lineMaterial = SimpleMaterial(color: .black, isMetallic: true)
       let vertices = faceAnchor.geometry.vertices
-      let points = vertices.map { vertex in
+      let points = eyeContourVertexIndices.compactMap { index -> (index: Int, entity: ModelEntity)? in
+        guard vertices.indices.contains(index) else {
+          return nil
+        }
+
+        let vertex = vertices[index]
         let point = ModelEntity(mesh: pointMesh, materials: [pointMaterial])
         point.position = SIMD3<Float>(vertex.x, vertex.y, vertex.z)
         overlay.addChild(point)
-        return point
+        return (index, point)
+      }
+      let lines = eyeContourLineSegments().compactMap { segment -> (startIndex: Int, endIndex: Int, entity: ModelEntity)? in
+        guard vertices.indices.contains(segment.startIndex),
+              vertices.indices.contains(segment.endIndex) else {
+          return nil
+        }
+
+        let line = ModelEntity(mesh: lineMesh, materials: [lineMaterial])
+        updateLineEntity(
+          line,
+          from: vertices[segment.startIndex],
+          to: vertices[segment.endIndex]
+        )
+        overlay.addChild(line)
+        return (segment.startIndex, segment.endIndex, line)
       }
 
       facePointsOverlay = overlay
       pointEntities = points
+      lineEntities = lines
       arView?.scene.addAnchor(overlay)
     }
 
     @MainActor
     private func updateFacePointPositions(for faceAnchor: ARFaceAnchor) {
-      guard pointEntities.count == faceAnchor.geometry.vertices.count else {
+      let vertices = faceAnchor.geometry.vertices
+      for (index, point) in pointEntities where vertices.indices.contains(index) {
+        let vertex = vertices[index]
+        point.position = SIMD3<Float>(vertex.x, vertex.y, vertex.z)
+      }
+
+      for (startIndex, endIndex, line) in lineEntities
+      where vertices.indices.contains(startIndex) && vertices.indices.contains(endIndex) {
+        updateLineEntity(line, from: vertices[startIndex], to: vertices[endIndex])
+      }
+    }
+
+    private func eyeContourLineSegments() -> [(startIndex: Int, endIndex: Int)] {
+      eyeContourVertexIndexLoops.flatMap { indices -> [(startIndex: Int, endIndex: Int)] in
+        guard let firstIndex = indices.first else {
+          return []
+        }
+
+        let adjacentSegments = zip(indices, indices.dropFirst()).map { startIndex, endIndex in
+          (startIndex: startIndex, endIndex: endIndex)
+        }
+        guard let lastIndex = indices.last else {
+          return adjacentSegments
+        }
+
+        return adjacentSegments + [(startIndex: lastIndex, endIndex: firstIndex)]
+      }
+    }
+
+    @MainActor
+    private func updateLineEntity(
+      _ line: ModelEntity,
+      from startVertex: SIMD3<Float>,
+      to endVertex: SIMD3<Float>
+    ) {
+      let start = SIMD3<Float>(startVertex.x, startVertex.y, startVertex.z)
+      let end = SIMD3<Float>(endVertex.x, endVertex.y, endVertex.z)
+      let delta = end - start
+      let length = simd_length(delta)
+
+      guard length > 0 else {
+        line.scale = .zero
         return
       }
 
-      for (point, vertex) in zip(pointEntities, faceAnchor.geometry.vertices) {
-        point.position = SIMD3<Float>(vertex.x, vertex.y, vertex.z)
-      }
+      line.position = (start + end) / 2
+      line.orientation = simd_quatf(from: [0, 1, 0], to: simd_normalize(delta))
+      line.scale = [1, length, 1]
     }
 
     @MainActor
@@ -263,6 +336,7 @@ struct ARViewContainer: UIViewRepresentable {
       facePointsOverlay?.removeFromParent()
       facePointsOverlay = nil
       pointEntities.removeAll()
+      lineEntities.removeAll()
     }
 
     @discardableResult
